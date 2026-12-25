@@ -15,9 +15,23 @@ final class CatalogStore {
   private var hasLoadedCache = false
   @ObservationIgnored
   private var refreshWaiters: [CheckedContinuation<Bool, Never>] = []
+  @ObservationIgnored
+  private var networkFailure: URLError.Code?
+  @ObservationIgnored
+  private var wasConnected: Bool?
 
   init(client: CatalogClient = .live) {
     self.client = client
+  }
+
+  func connectivityChanged(isConnected: Bool) async {
+    let previous = wasConnected
+    wasConnected = isConnected
+    guard isConnected, previous != true else { return }
+    // The network may have recovered before the first path report.
+    guard previous == false || networkFailure == .notConnectedToInternet else { return }
+    if isLoading { await refresh() }
+    if networkFailure != nil { await refresh() }
   }
 
   func refresh() async {
@@ -29,6 +43,7 @@ final class CatalogStore {
     }
     isLoading = true
     error = nil
+    networkFailure = nil
     defer {
       isLoading = false
       let waiters = refreshWaiters
@@ -52,6 +67,14 @@ final class CatalogStore {
     } catch {
       guard !Task.isCancelled, (error as? URLError)?.code != .cancelled else { return }
       self.error = error.localizedDescription
+      if let code = (error as? URLError)?.code,
+        [
+          .notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost,
+          .dnsLookupFailed, .timedOut,
+        ].contains(code)
+      {
+        networkFailure = code
+      }
       isUsingCache = catalog != nil
     }
   }

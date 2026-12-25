@@ -4,7 +4,7 @@ Both caches live under `URL.cachesDirectory/<application identifier>/`. The iden
 
 ## Catalog index
 
-The catalog is stored as `index.json`. On the first refresh of a `CatalogStore`, SimStore validates the disk copy and displays it immediately when valid, then requests the current index from the builds repository's `latest` release. Later refreshes keep the current in-memory catalog visible while requesting an update. The browser requests the catalog when it first appears and when using Refresh Catalog; there is no periodic refresh or time-based expiry.
+The catalog is stored as `index.json`. On the first refresh of a `CatalogStore`, SimStore validates the disk copy and displays it immediately when valid, then requests the current index from the builds repository's `latest` release. Later refreshes keep the current in-memory catalog visible while requesting an update. The browser requests the catalog when it first appears and when using Refresh Catalog. If a request fails because of a connection problem, the browser automatically retries when connectivity returns. There is no periodic refresh or time-based expiry.
 
 Discover, Installed, and Updates share the browser and loaded data. Switching sections does not download the catalog or query installed apps again. The search is preserved, and the selected category is kept when it is available in the destination section; otherwise the category resets to All Apps. Changing the selected simulator or its state, reactivating SimStore, and using Refresh Catalog or Check for Simulators still refresh the installed-app inventory.
 

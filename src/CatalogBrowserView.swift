@@ -1,4 +1,5 @@
 import AppKit
+import Network
 import SwiftUI
 
 @MainActor
@@ -97,7 +98,12 @@ struct CatalogBrowserView: View {
     }
     .padding(.horizontal, 28)
     .padding(.top, 28)
-    .task { await store.refresh() }
+    .task {
+      await store.refresh()
+      for await path in NWPathMonitor() {
+        await store.connectivityChanged(isConnected: path.status == .satisfied)
+      }
+    }
     .task(id: device) { await installedApps.refresh(for: device) }
     .onChange(of: installations.openedApp) { _, opened in
       dismissDetails(matching: opened)

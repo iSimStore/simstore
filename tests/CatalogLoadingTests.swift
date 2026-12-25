@@ -14,6 +14,7 @@ struct CatalogLoadingTests {
       .init("releaseURLs", releaseURLs),
       .init("firstDownloadAndCache", firstDownloadAndCache),
       .init("cachedFallbackAndRecovery", cachedFallbackAndRecovery),
+      .init("offlineLaunchWithoutCache", offlineLaunchWithoutCache),
       .init("invalidDownloadsPreserveCache", invalidDownloadsPreserveCache),
       .init("corruptCacheAndUnwritableCache", corruptCacheAndUnwritableCache),
       .init("refreshCoalescingAndCancellation", refreshCoalescingAndCancellation),
@@ -95,7 +96,9 @@ struct CatalogLoadingTests {
       store.catalog != nil && store.isUsingCache && store.error != nil && !store.isLoading,
       "Keep the cached catalog and expose an offline error.")
     await probe.configure(data: fixture(version: "2.0.0"))
-    await store.refresh()
+    await store.connectivityChanged(isConnected: false)
+    try require(await probe.calls == 1, "Stay on the saved catalog while offline.")
+    await store.connectivityChanged(isConnected: true)
     try require(
       store.catalog?.apps.first?.versions.first?.version == "2.0.0"
         && !store.isUsingCache && store.error == nil,
@@ -103,6 +106,26 @@ struct CatalogLoadingTests {
     try require(
       try Data(contentsOf: client.cacheURL) == fixture(version: "2.0.0"),
       "Cache the recovered current catalog.")
+  }
+
+  static func offlineLaunchWithoutCache() async throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let probe = TransportProbe(data: fixture())
+    await probe.configure(data: fixture(), error: URLError(.notConnectedToInternet))
+    let store = CatalogStore(client: client(directory, probe: probe))
+    await store.refresh()
+    try require(store.catalog == nil && store.error != nil, "Show the offline error on first use.")
+
+    // Wi-Fi can reconnect before the monitor delivers its first path.
+    await probe.configure(data: fixture())
+    await store.connectivityChanged(isConnected: true)
+    try require(
+      store.catalog?.apps.first?.name == "Example" && store.error == nil,
+      "Recover the catalog without a manual refresh or relaunch.")
+    await store.connectivityChanged(isConnected: false)
+    await store.connectivityChanged(isConnected: true)
+    try require(await probe.calls == 2, "Reconnecting after success must reuse the catalog.")
   }
 
   static func invalidDownloadsPreserveCache() async throws {
@@ -121,6 +144,9 @@ struct CatalogLoadingTests {
       "Never overwrite valid cache bytes with malformed remote data.")
     await probe.configure(data: fixture(version: "2.0.0"), status: 503)
     await store.refresh()
+    await store.connectivityChanged(isConnected: false)
+    await store.connectivityChanged(isConnected: true)
+    try require(await probe.calls == 2, "Reconnecting must not retry HTTP errors.")
     try require(store.error?.contains("503") == true, "Preserve the HTTP status in the error.")
     try require(
       try Data(contentsOf: client.cacheURL) == fixture(),
